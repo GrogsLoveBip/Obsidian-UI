@@ -10,6 +10,7 @@ local UserInputService: UserInputService = cloneref(game:GetService("UserInputSe
 local TextService: TextService = cloneref(game:GetService("TextService"))
 local Teams: Teams = cloneref(game:GetService("Teams"))
 local TweenService: TweenService = cloneref(game:GetService("TweenService"))
+local Lighting: Lighting = cloneref(game:GetService("Lighting"))
 
 local getgenv = getgenv or function()
     return shared
@@ -276,10 +277,10 @@ local Library = {
     --// Scheme \\--
     IsLightTheme = false,
     Scheme = {
-        BackgroundColor = Color3.fromRGB(15, 15, 15),
-        MainColor = Color3.fromRGB(25, 25, 25),
-        AccentColor = Color3.fromRGB(125, 85, 255),
-        OutlineColor = Color3.fromRGB(40, 40, 40),
+        OutlineColor    = Color3.fromRGB(43, 39, 45),
+        AccentColor = Color3.fromRGB(245, 126, 170),
+        BackgroundColor = Color3.fromRGB(12, 12, 12),
+        MainColor       = Color3.fromRGB(23, 19, 25),
         FontColor = Color3.new(1, 1, 1),
         Font = Font.fromEnum(Enum.Font.Code),
 
@@ -1964,7 +1965,7 @@ function Library:SetIconModule(module: IconModule)
 
     CheckIcon = Library:GetIcon("check")
     ArrowIcon = Library:GetIcon("chevron-up")
-    ResizeIcon = Library:GetIcon("move-diagonal-2")
+    ResizeIcon = Library:GetIcon("maximize-2")
     KeyIcon = Library:GetIcon("key")
     MoveIcon = Library:GetIcon("move")
     PopOutIcon = Library:GetIcon("square-arrow-down-left")
@@ -2306,12 +2307,24 @@ local function GetSnapGuideOffset(Name: string, SnappedValue: number, ElemDimens
     return SnappedValue -- LeftEdge / TopEdge
 end
 
+function Library:GetScreenBounds(): (Vector2, Vector2)
+    local Floats = Library.Floats
+    local TopLeftInset, BottomRightInset = Vector2.zero, Vector2.zero
+
+    if not Library.ScreenGui.IgnoreGuiInset then
+        TopLeftInset, BottomRightInset = GetCoreGuiInset()
+    end
+
+    return Floats.AbsolutePosition - TopLeftInset, Floats.AbsolutePosition + Floats.AbsoluteSize + BottomRightInset
+end
+
 function Library:MakeDraggable(
     UI: GuiObject,
     DragFrame: GuiObject,
     IgnoreToggled: boolean?,
     IsMainWindow: boolean?,
-    SnapConfig: { Enabled: boolean, Distance: number?, Margin: number?, AvoidCoreGui: boolean? }?
+    SnapConfig: { Enabled: boolean, Distance: number?, Margin: number?, AvoidCoreGui: boolean? }?,
+    Bounds: (() -> (Vector2, Vector2))?
 )
     local StartPos
     local FramePos
@@ -2406,6 +2419,19 @@ function Library:MakeDraggable(
             local Delta = Input.Position - StartPos
             local NewX = FramePos.X.Offset + Delta.X
             local NewY = FramePos.Y.Offset + Delta.Y
+
+            if Bounds then
+                local Min, Max = Bounds()
+                local ParentPosition = UI.Parent.AbsolutePosition
+                local ParentSize = UI.Parent.AbsoluteSize
+                local Size = UI.AbsoluteSize
+                local Base = ParentPosition
+                    + Vector2.new(FramePos.X.Scale * ParentSize.X, FramePos.Y.Scale * ParentSize.Y)
+                    - UI.AnchorPoint * Size
+
+                NewX = math.clamp(NewX, Min.X - Base.X, math.max(Min.X, Max.X - Size.X) - Base.X)
+                NewY = math.clamp(NewY, Min.Y - Base.Y, math.max(Min.Y, Max.Y - Size.Y) - Base.Y)
+            end
 
             if SnapConfig and SnapConfig.Enabled then
                 local ViewportSize = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080)
@@ -3548,8 +3574,10 @@ function Library:AddDraggableImageButton(...)
     local Func
     local ExcludeScaling
     local ExcludeDragging
+    local Bounds
 
     if typeof(Params) == "table" then
+        Bounds = Params.Bounds
         Icon = Params.Icon
         IconSize = Params.IconSize or 24
         Func = Params.Callback or Params.Func
@@ -3630,9 +3658,11 @@ function Library:AddDraggableImageButton(...)
     end
 
     if not ExcludeDragging then
-        Library:MakeDraggable(Button, Button, true)
+        Library:MakeDraggable(Button, Button, true, nil, nil, Bounds)
     end
-    DraggableImageButton:SetIcon(Icon)
+    if Icon then
+        DraggableImageButton:SetIcon(Icon)
+    end
     DraggableImageButton.Button = Button
 
     if not table.find(Library.DraggableElements, Button) then
@@ -11656,6 +11686,8 @@ function Library:CreateWindow(WindowInfo)
     local CurrentTabLabel
     local CurrentTabDescription
     local ResizeButton
+    local UpdateBackdrop
+    local TopRightExtra = WindowInfo.Resizable and 32 or 0
     local Tabs
     local Container
     local BackgroundImage
@@ -11991,6 +12023,76 @@ function Library:CreateWindow(WindowInfo)
             )
         end))
 
+        --// Menu Shadow (UIShadow, AccentColor) \\--
+        New("UIShadow", {
+            Name = "MenuShadow",
+            Color = "AccentColor",
+            BlurRadius = UDim.new(0, 24),
+            Offset = UDim2.fromOffset(0, 0),
+            Spread = UDim2.fromOffset(0, 0),
+            Transparency = 0.6,
+            Inset = false,
+            ShowBehindParent = true,
+            Parent = MainFrame,
+        })
+
+        --// Menu Backdrop (Dim + Blur while the menu is open) \\--
+        local BackdropDimTransparency = 0.5
+        local BackdropBlurSize = 16
+        local GuiInset = GuiService:GetGuiInset()
+
+        local BackdropDim = New("Frame", {
+            Name = "MenuBackdrop",
+            Active = false,
+            BackgroundColor3 = Color3.new(0, 0, 0),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, -GuiInset.Y),
+            Size = UDim2.new(1, 0, 1, GuiInset.Y),
+            Visible = false,
+            ZIndex = 0,
+            Parent = ScreenGui,
+        })
+
+        local BackdropBlur = Instance.new("BlurEffect")
+        BackdropBlur.Name = "ObsidianMenuBlur"
+        BackdropBlur.Size = 0
+        BackdropBlur.Enabled = false
+        BackdropBlur.Parent = Lighting
+        Library.MenuBackdropBlur = BackdropBlur
+
+        local BackdropToken = 0
+        UpdateBackdrop = function(Visible: boolean)
+            if Library.Unloaded or not (BackdropDim and BackdropBlur and BackdropBlur.Parent) then
+                return
+            end
+
+            BackdropToken += 1
+            local Token = BackdropToken
+
+            if Visible then
+                BackdropDim.Visible = true
+                BackdropBlur.Enabled = true
+            end
+
+            TweenService:Create(BackdropDim, Library.TweenInfo, {
+                BackgroundTransparency = Visible and BackdropDimTransparency or 1,
+            }):Play()
+            TweenService:Create(BackdropBlur, Library.TweenInfo, {
+                Size = Visible and BackdropBlurSize or 0,
+            }):Play()
+
+            if not Visible then
+                task.delay(Library.TweenInfo.Time, function()
+                    if Token ~= BackdropToken or Library.Unloaded then
+                        return
+                    end
+
+                    BackdropDim.Visible = false
+                    BackdropBlur.Enabled = false
+                end)
+            end
+        end
+
         if WindowInfo.Center then
             MainFrame.Position = UDim2.new(0.5, -MainFrame.Size.X.Offset / 2, 0.5, -MainFrame.Size.Y.Offset / 2)
         end
@@ -12060,8 +12162,8 @@ function Library:CreateWindow(WindowInfo)
         RightWrapper = New("Frame", {
             AnchorPoint = Vector2.new(1, 0.5),
             BackgroundTransparency = 1,
-            Position = UDim2.new(1, -49, 0.5, 0),
-            Size = UDim2.new(1, -InitialLeftWidth - 57 - 1, 1, -16),
+            Position = UDim2.new(1, -49 - TopRightExtra, 0.5, 0),
+            Size = UDim2.new(1, -InitialLeftWidth - 57 - 1 - TopRightExtra, 1, -16),
             Parent = TopBar,
         })
 
@@ -12181,8 +12283,8 @@ function Library:CreateWindow(WindowInfo)
         if MoveIcon then
             Library:CreateIcon(MoveIcon, {
                 AnchorPoint = Vector2.new(1, 0.5),
-                ImageColor3 = "OutlineColor",
-                Position = UDim2.new(1, -10, 0.5, 0),
+                ImageColor3 = "AccentColor",
+                Position = UDim2.new(1, -10 - TopRightExtra, 0.5, 0),
                 Size = UDim2.fromOffset(28, 28),
                 SizeConstraint = Enum.SizeConstraint.RelativeYY,
                 Parent = TopBar,
@@ -12243,16 +12345,15 @@ function Library:CreateWindow(WindowInfo)
             Parent = BottomBar,
         })
 
-        --// Resize Button \\--
+        --// Resize Button (TopBar, right of Drag icon) \\--
         if WindowInfo.Resizable then
             ResizeButton = New("TextButton", {
-                AnchorPoint = Vector2.new(1, 0),
+                AnchorPoint = Vector2.new(1, 0.5),
                 BackgroundTransparency = 1,
-                Position = UDim2.new(1, -WindowInfo.CornerRadius / 4, 0, 0),
-                Size = UDim2.fromScale(1, 1),
-                SizeConstraint = Enum.SizeConstraint.RelativeYY,
+                Position = UDim2.new(1, -10, 0.5, 0),
+                Size = UDim2.fromOffset(28, 28),
                 Text = "",
-                Parent = BottomBar,
+                Parent = TopBar,
             })
 
             Library:MakeResizable(MainFrame, ResizeButton, function()
@@ -12262,13 +12363,14 @@ function Library:CreateWindow(WindowInfo)
             end)
         end
 
-        Library:CreateIcon(ResizeIcon, {
-            ImageColor3 = "FontColor",
-            ImageTransparency = 0.5,
-            Position = UDim2.fromOffset(2, 2),
-            Size = UDim2.new(1, -4, 1, -4),
-            Parent = ResizeButton,
-        })
+        if ResizeButton and ResizeIcon then
+            Library:CreateIcon(ResizeIcon, {
+                ImageColor3 = "AccentColor",
+                Position = UDim2.fromOffset(2, 2),
+                Size = UDim2.new(1, -4, 1, -4),
+                Parent = ResizeButton,
+            })
+        end
 
         --// Tabs \\--
         Tabs = New("ScrollingFrame", {
@@ -12451,9 +12553,6 @@ function Library:CreateWindow(WindowInfo)
         Library.CornerRadius = Radius
         WindowInfo.CornerRadius = Radius
 
-        if ResizeButton then
-            ResizeButton.Position = UDim2.new(1, -Radius / 4, 0, 0)
-        end
         if BottomBackgroundCorner then
             BottomBackground.Size = UDim2.new(1, 0, 0, math.max(20, Radius * 2))
             BottomBackgroundCorner.BottomLeftRadius = RadiusUDim
@@ -12585,7 +12684,7 @@ function Library:CreateWindow(WindowInfo)
         DividerLine.Position = UDim2.fromOffset(Width, 0)
 
         TitleHolder.Size = UDim2.new(0, Width, 1, 0)
-        RightWrapper.Size = UDim2.new(1, -Width - 57 - 1, 1, -16)
+        RightWrapper.Size = UDim2.new(1, -Width - 57 - 1 - TopRightExtra, 1, -16)
         Tabs.Size = UDim2.new(0, Width, 1, -70)
         Container.Size = UDim2.new(1, -Width - 1, 1, -70)
 
@@ -14072,7 +14171,7 @@ function Library:CreateWindow(WindowInfo)
                 return New("TextLabel", Properties)
             end
 
-            local function CreateCard(Parent, Height, Title)
+            local function CreateCard(Parent, Height, Title, IconName)
                 local Holder = New("Frame", {
                     BackgroundColor3 = "BackgroundColor",
                     Size = UDim2.new(1, 0, 0, Height),
@@ -14088,9 +14187,35 @@ function Library:CreateWindow(WindowInfo)
                 Library:AddOutline(Holder)
 
                 if Title then
+                    local TitleOffset = 10
+
+                    if IconName then
+                        local Candidates = typeof(IconName) == "table" and IconName or { IconName }
+                        local CardIcon
+
+                        for _, Candidate in Candidates do
+                            CardIcon = Library:GetCustomIcon(Candidate)
+
+                            if CardIcon then
+                                break
+                            end
+                        end
+
+                        if CardIcon then
+                            Library:CreateIcon(CardIcon, {
+                                AnchorPoint = Vector2.new(0, 0.5),
+                                ImageColor3 = CardIcon.Custom and "WhiteColor" or "AccentColor",
+                                Position = UDim2.new(0, 6, 0, 15),
+                                Size = UDim2.fromOffset(22, 22),
+                                Parent = Holder,
+                            })
+                            TitleOffset = 36
+                        end
+                    end
+
                     CreateText(Holder, {
-                        Position = UDim2.fromOffset(10, 6),
-                        Size = UDim2.new(1, -20, 0, 20),
+                        Position = UDim2.fromOffset(TitleOffset, 6),
+                        Size = UDim2.new(1, -(TitleOffset + 10), 0, 20),
                         Text = Title,
                         TextSize = 15,
                         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -14587,7 +14712,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             --// Player \\--
-            local PlayerCard = CreateCard(LeftColumn, 168, "Player")
+            local PlayerCard = CreateCard(LeftColumn, 168, "Player", "user")
 
             CreateRow(PlayerCard, 38, "Display Name", LocalPlayer.DisplayName)
             CreateRow(PlayerCard, 56, "Username", LocalPlayer.Name)
@@ -14617,7 +14742,7 @@ function Library:CreateWindow(WindowInfo)
                 end
             end
 
-            local ExecutorCard = CreateCard(LeftColumn, 92, ExecutorName)
+            local ExecutorCard = CreateCard(LeftColumn, 92, ExecutorName, "box")
 
             local ExecutorText = CreateText(ExecutorCard, {
                 Position = UDim2.fromOffset(10, 38),
@@ -14634,7 +14759,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             --// Changelog \\--
-            local ChangelogCard = CreateCard(RightColumn, 250, "Changelog")
+            local ChangelogCard = CreateCard(RightColumn, 250, "Changelog", "scroll-text")
 
             local ChangelogList = New("ScrollingFrame", {
                 AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -14743,7 +14868,7 @@ function Library:CreateWindow(WindowInfo)
             task.spawn(LayoutChangelog)
 
             --// Server \\--
-            local ServerCard = CreateCard(RightColumn, 158, "Server")
+            local ServerCard = CreateCard(RightColumn, 158, "Server", "server")
 
             local ServerGame = CreateText(ServerCard, {
                 Position = UDim2.fromOffset(10, 36),
@@ -16329,6 +16454,10 @@ function Library:CreateWindow(WindowInfo)
             Library.Toggled = not Library.Toggled
         end
 
+        if UpdateBackdrop then
+            UpdateBackdrop(Library.Toggled)
+        end
+
         if Library.Animations and Library.Animations.ToggleWindow == true then
             local Toggled = Library.Toggled
             Fading = true
@@ -16490,34 +16619,23 @@ function Library:CreateWindow(WindowInfo)
         task.spawn(Library.Toggle)
     end
 
-    if Library.IsMobile then
-        local ToggleButton = Library:AddDraggableButton("Toggle", function()
-            Library:Toggle()
-        end, true)
+    if Library.IsMobile and WindowInfo.ShowMobileButtons ~= false then
+        local MenuButton = Library:AddDraggableImageButton({
+            Icon = WindowInfo.Icon,
+            IconSize = WindowInfo.IconSize.X.Offset,
+            Bounds = function()
+                return Library:GetScreenBounds()
+            end,
+            Callback = function()
+                Library:Toggle()
+            end,
+            ExcludeScaling = true,
+        })
 
-        local LockButton = Library:AddDraggableButton("Lock", function(self)
-            Library.CantDragForced = not Library.CantDragForced
-            self:SetText(Library.CantDragForced and "Unlock" or "Lock")
-        end, true)
-
-        if WindowInfo.MobileButtonsSide == "Right" then
-            ToggleButton.Button.AnchorPoint = Vector2.new(1, 0)
-            ToggleButton.Button.Position = UDim2.new(1, -6, 0, 6)
-
-            LockButton.Button.AnchorPoint = Vector2.new(1, 0)
-            LockButton.Button.Position = UDim2.new(1, -(ToggleButton.Button.Size.X.Offset + 12), 0, 6)
-        else
-            ToggleButton.Button.AnchorPoint = Vector2.new(0, 0)
-            ToggleButton.Button.Position = UDim2.fromOffset(6, 6)
-
-            LockButton.Button.AnchorPoint = Vector2.new(0, 0)
-            LockButton.Button.Position = UDim2.fromOffset(ToggleButton.Button.Size.X.Offset + 12, 6)
-        end
-
-        if WindowInfo.ShowMobileButtons == false then
-            ToggleButton.Button.Visible = false
-            LockButton.Button.Visible = false
-        end
+        local Button = MenuButton.Button
+        local OnRight = WindowInfo.MobileButtonsSide == "Right"
+        Button.AnchorPoint = Vector2.new(OnRight and 1 or 0, 0)
+        Button.Position = UDim2.fromScale(OnRight and 1 or 0, 0)
     end
 
     --// Execution \\--
@@ -17341,6 +17459,11 @@ function Library:Unload()
         Library.KeybindMenu:Destroy()
     end
 
+    if Library.MenuBackdropBlur then
+        Library.MenuBackdropBlur:Destroy()
+        Library.MenuBackdropBlur = nil
+    end
+
     if ScreenGui then
         ScreenGui:Destroy()
     end
@@ -17385,4 +17508,5 @@ function Library:Unload()
 end
 
 getgenv().Library = Library
+
 return Library
