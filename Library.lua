@@ -224,7 +224,6 @@ local Library = {
     TabSwipeOffset = 26,
     TabSwipeFrom = "bottom",
 
-    WindowAnimationInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
     DropdownTransitionInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
     KeyPickerTransitionInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 
@@ -232,7 +231,6 @@ local Library = {
     RotatingChevronTweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 
     Animations = {
-        ToggleWindow = false,
         TabSwitch = false,
         Groupbox = false,
         Dropdown = false,
@@ -277,10 +275,10 @@ local Library = {
     --// Scheme \\--
     IsLightTheme = false,
     Scheme = {
-        OutlineColor    = Color3.fromRGB(43, 39, 45),
-        AccentColor = Color3.fromRGB(245, 126, 170),
-        BackgroundColor = Color3.fromRGB(12, 12, 12),
-        MainColor       = Color3.fromRGB(23, 19, 25),
+        BackgroundColor = Color3.fromRGB(15, 15, 15),
+        MainColor = Color3.fromRGB(25, 25, 25),
+        AccentColor = Color3.fromRGB(125, 85, 255),
+        OutlineColor = Color3.fromRGB(40, 40, 40),
         FontColor = Color3.new(1, 1, 1),
         Font = Font.fromEnum(Enum.Font.Code),
 
@@ -423,9 +421,15 @@ local Templates = {
         --// Background \\--
         BackgroundImage = "",
 
+        --// Surprise (temporary message) \\--
+        Surprise = {
+            Enabled = true,
+            DateTime = 0000, -- HHMM (0000 = midnight, 2306 = 23:06)
+            KickWhenEnd = true, -- kicks the LocalPlayer 4 seconds after the message ends
+        },
+
         --// Animations \\--
         Animations = {
-            ToggleWindow = false,
             TabSwitch = false,
             Groupbox = false,
             Dropdown = false,
@@ -6897,13 +6901,13 @@ do
             local Params = typeof(First) == "table" and First or Second
 
             Data.Text = Params.Text or ""
-            Data.DoesWrap = Params.DoesWrap or false
+            Data.DoesWrap = Params.DoesWrap ~= false
             Data.Size = Params.Size or 14
             Data.Visible = if typeof(Params.Visible) == "boolean" then Params.Visible else true
             Data.Idx = typeof(Second) == "table" and First or nil
         else
             Data.Text = First or ""
-            Data.DoesWrap = Second or false
+            Data.DoesWrap = Second ~= false
             Data.Size = 14
             Data.Visible = true
             Data.Idx = select(3, ...) or nil
@@ -6979,23 +6983,21 @@ do
 
                 Groupbox:Resize()
             end))
-        else
-            New("UIListLayout", {
-                FillDirection = Enum.FillDirection.Horizontal,
-                HorizontalAlignment = Enum.HorizontalAlignment.Right,
-                VerticalAlignment = Enum.VerticalAlignment.Center,
-                Padding = UDim.new(0, 6),
-                Parent = TextLabel,
-            })
         end
+
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 6),
+            Parent = TextLabel,
+        })
 
         Groupbox:Resize()
 
         Label.TextLabel = TextLabel
         Label.Container = Container
-        if not Data.DoesWrap then
-            setmetatable(Label, BaseAddons)
-        end
+        setmetatable(Label, BaseAddons)
 
         Label.Holder = TextLabel
         table.insert(Groupbox.Elements, Label)
@@ -12074,15 +12076,17 @@ function Library:CreateWindow(WindowInfo)
                 BackdropBlur.Enabled = true
             end
 
-            TweenService:Create(BackdropDim, Library.TweenInfo, {
+            local BackdropInfo = Library.TweenInfo
+
+            TweenService:Create(BackdropDim, BackdropInfo, {
                 BackgroundTransparency = Visible and BackdropDimTransparency or 1,
             }):Play()
-            TweenService:Create(BackdropBlur, Library.TweenInfo, {
+            TweenService:Create(BackdropBlur, BackdropInfo, {
                 Size = Visible and BackdropBlurSize or 0,
             }):Play()
 
             if not Visible then
-                task.delay(Library.TweenInfo.Time, function()
+                task.delay(BackdropInfo.Time, function()
                     if Token ~= BackdropToken or Library.Unloaded then
                         return
                     end
@@ -12169,7 +12173,7 @@ function Library:CreateWindow(WindowInfo)
 
         New("UIListLayout", {
             FillDirection = Enum.FillDirection.Horizontal,
-            HorizontalAlignment = Enum.HorizontalAlignment.Left,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
             VerticalAlignment = Enum.VerticalAlignment.Center,
             Padding = UDim.new(0, 8),
             Parent = RightWrapper,
@@ -12227,8 +12231,9 @@ function Library:CreateWindow(WindowInfo)
         SearchBox = New("TextBox", {
             BackgroundColor3 = "MainColor",
             PlaceholderText = "Search",
-            Size = WindowInfo.SearchbarSize,
+            Size = IsDefaultSearchbarSize and UDim2.fromScale(0.35, 1) or WindowInfo.SearchbarSize,
             TextScaled = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
             Visible = not (WindowInfo.DisableSearch or false),
             Parent = RightWrapper,
         })
@@ -12245,7 +12250,7 @@ function Library:CreateWindow(WindowInfo)
         )
         New("UIPadding", {
             PaddingBottom = UDim.new(0, 8),
-            PaddingLeft = UDim.new(0, 8),
+            PaddingLeft = UDim.new(0, 30),
             PaddingRight = UDim.new(0, 8),
             PaddingTop = UDim.new(0, 8),
             Parent = SearchBox,
@@ -12272,10 +12277,11 @@ function Library:CreateWindow(WindowInfo)
         local SearchIcon = Library:GetIcon("search")
         if SearchIcon then
             Library:CreateIcon(SearchIcon, {
+                AnchorPoint = Vector2.new(0, 0.5),
                 ImageColor3 = "FontColor",
                 ImageTransparency = 0.5,
-                Size = UDim2.fromScale(1, 1),
-                SizeConstraint = Enum.SizeConstraint.RelativeYY,
+                Position = UDim2.new(0, -22, 0.5, 0),
+                Size = UDim2.fromOffset(16, 16),
                 Parent = SearchBox,
             })
         end
@@ -12420,7 +12426,6 @@ function Library:CreateWindow(WindowInfo)
 
     --// Window Table \\--
     local Window = {}
-    local Fading = false
 
     local function SetUICorner(UICorner, Corner, HalfValue)
         local Current = UICorner[Corner]
@@ -12704,7 +12709,7 @@ function Library:CreateWindow(WindowInfo)
         CurrentTabDescription.Visible = typeof(Description) == "string" and Description ~= ""
 
         if IsDefaultSearchbarSize then
-            SearchBox.Size = UDim2.fromScale(0.5, 1)
+            SearchBox.Size = UDim2.fromScale(0.25, 1)
         end
         CurrentTabInfo.Visible = true
     end
@@ -12712,7 +12717,7 @@ function Library:CreateWindow(WindowInfo)
     function Window:HideTabInfo()
         CurrentTabInfo.Visible = false
         if IsDefaultSearchbarSize then
-            SearchBox.Size = UDim2.fromScale(1, 1)
+            SearchBox.Size = UDim2.fromScale(0.35, 1)
         end
     end
 
@@ -16434,10 +16439,6 @@ function Library:CreateWindow(WindowInfo)
     end
 
     function Window:Toggle(Value: boolean?)
-        if Fading then
-            return
-        end
-
         if Library.ActiveLoading then
             if Value == true then
                 return
@@ -16458,41 +16459,7 @@ function Library:CreateWindow(WindowInfo)
             UpdateBackdrop(Library.Toggled)
         end
 
-        if Library.Animations and Library.Animations.ToggleWindow == true then
-            local Toggled = Library.Toggled
-            Fading = true
-
-            local FadeGroup = New("CanvasGroup", {
-                BackgroundTransparency = 1,
-                GroupTransparency = Toggled and 1 or 0,
-                Name = "MainFade",
-                Size = UDim2.fromScale(1, 1),
-                ZIndex = MainFrame.ZIndex,
-                Parent = ScreenGui,
-            })
-
-            MainFrame.Visible = true
-            MainFrame.Parent = FadeGroup
-
-            task.spawn(function()
-                RunService.Heartbeat:Wait()
-                RunService.Heartbeat:Wait()
-
-                TweenService:Create(FadeGroup, Library.WindowAnimationInfo, { GroupTransparency = Toggled and 0 or 1 }):Play()
-                task.wait(Library.WindowAnimationInfo.Time)
-
-                Fading = false
-                if Library.Unloaded then
-                    return
-                end
-
-                MainFrame.Visible = Library.Toggled
-                MainFrame.Parent = ScreenGui
-                FadeGroup:Destroy()
-            end)
-        else
-            MainFrame.Visible = Library.Toggled
-        end
+        MainFrame.Visible = Library.Toggled
 
         if WindowInfo.UnlockMouseWhileOpen then
             ModalElement.Modal = Library.Toggled
@@ -16633,6 +16600,8 @@ function Library:CreateWindow(WindowInfo)
         })
 
         local Button = MenuButton.Button
+        Library.MenuButton = Button
+        Button.Visible = not Library.ActiveLoading
         local OnRight = WindowInfo.MobileButtonsSide == "Right"
         Button.AnchorPoint = Vector2.new(OnRight and 1 or 0, 0)
         Button.Position = UDim2.fromScale(OnRight and 1 or 0, 0)
@@ -16689,7 +16658,238 @@ function Library:CreateWindow(WindowInfo)
     Window.MainFrame = MainFrame
     Library.Window = Window
 
+    -- isolated on purpose: it can never break the menu loading
+    pcall(function()
+        Library:StartSurprise(WindowInfo.Surprise)
+    end)
+
     return Window
+end
+
+--// Surprise (temporary message) \\--
+local SurprisePages = {
+    [[
+Meu amor...
+
+Hoje comemoro o aniversário de uma Mulher que é muito especial na minha vida.
+
+Feliz aniversário, meu docinho.
+Você é o meu lugar seguro,
+a pessoa que eu quero estar,
+o bebezinho que amo tanto.
+
+Hoje você faz 17 aninhos,
+e mesmo que esse dia não esteja te animando muito,
+eu quero que você sinta o quanto você é especial.
+Você não precisa estar animada pra ser amada...
+você já é.
+E eu tô aqui pra te lembrar disso o dia inteiro.]],
+    [[
+Mas antes de tudo, eu preciso te pedir desculpas.
+
+Eu sumi por um tempo e te pedi pra esperar.
+Quando voltei, você me perguntou o que eu estava fazendo,
+e eu não te contei, só disse que era problema pessoal meu.
+
+Eu sei que isso te magoou, e eu sinto muito.
+Você não merecia ficar sem resposta.
+Eu vou me esforçar pra ser mais aberto contigo,
+porque você é importante demais pra mim.]],
+    [[
+Ah... e eu deixei uma surpresa especial pra você
+no Discord ou no TikTok.
+Se quiser olhar, tá te esperando lá ❤️]],
+}
+
+function Library:RunSurprise(Info)
+    if Library.Unloaded then
+        return
+    end
+
+    --// Hide the menu (and the mobile button) \\--
+    local WasOpen = Library.Toggled
+    local OriginalKeybind = Library.ToggleKeybind
+
+    if Library.Toggled then
+        pcall(function()
+            Library:Toggle(false)
+        end)
+    end
+    if Library.MenuButton then
+        Library.MenuButton.Visible = false
+    end
+    Library.ToggleKeybind = Enum.KeyCode.World95
+
+    --// Black screen + message \\--
+    local SurpriseGui = Instance.new("ScreenGui")
+    SurpriseGui.Name = "ObsidianSurprise"
+    SurpriseGui.IgnoreGuiInset = true
+    SurpriseGui.ResetOnSpawn = false
+    SurpriseGui.DisplayOrder = 100
+    ParentUI(SurpriseGui)
+
+    local Background = Instance.new("Frame")
+    Background.BackgroundColor3 = Color3.new(0, 0, 0)
+    Background.BackgroundTransparency = 1
+    Background.BorderSizePixel = 0
+    Background.Size = UDim2.fromScale(1, 1)
+    Background.Parent = SurpriseGui
+
+    local Message = Instance.new("TextLabel")
+    Message.BackgroundTransparency = 1
+    Message.Font = Enum.Font.GothamBold
+    Message.Position = UDim2.fromScale(0.06, 0.15)
+    Message.Size = UDim2.fromScale(0.88, 0.7)
+    Message.Text = ""
+    Message.TextColor3 = Color3.fromRGB(255, 220, 230)
+    Message.TextScaled = true
+    Message.TextWrapped = true
+    Message.Parent = Background
+
+    local AdvanceButton = Instance.new("TextButton")
+    AdvanceButton.AnchorPoint = Vector2.new(0.5, 1)
+    AdvanceButton.AutomaticSize = Enum.AutomaticSize.XY
+    AdvanceButton.AutoButtonColor = false
+    AdvanceButton.BackgroundTransparency = 1
+    AdvanceButton.BorderSizePixel = 0
+    AdvanceButton.Font = Enum.Font.GothamMedium
+    AdvanceButton.Position = UDim2.fromScale(0.5, 0.94)
+    AdvanceButton.Size = UDim2.fromOffset(0, 0)
+    AdvanceButton.Text = "Avançar"
+    AdvanceButton.TextColor3 = Color3.new(1, 1, 1)
+    AdvanceButton.TextSize = 20
+    AdvanceButton.TextTransparency = 1
+    AdvanceButton.Visible = false
+    AdvanceButton.Parent = Background
+
+    local AdvancePadding = Instance.new("UIPadding")
+    AdvancePadding.PaddingBottom = UDim.new(0, 4)
+    AdvancePadding.Parent = AdvanceButton
+
+    local AdvanceLine = Instance.new("Frame")
+    AdvanceLine.AnchorPoint = Vector2.new(0, 1)
+    AdvanceLine.BackgroundColor3 = Color3.new(1, 1, 1)
+    AdvanceLine.BackgroundTransparency = 1
+    AdvanceLine.BorderSizePixel = 0
+    AdvanceLine.Position = UDim2.fromScale(0, 1)
+    AdvanceLine.Size = UDim2.new(1, 0, 0, 1)
+    AdvanceLine.Parent = AdvanceButton
+
+    local Advanced = false
+    AdvanceButton.Activated:Connect(function()
+        Advanced = true
+    end)
+
+    local function Alive()
+        return not Library.Unloaded and SurpriseGui.Parent ~= nil
+    end
+
+    TweenService:Create(Background, TweenInfo.new(1.6, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 0,
+    }):Play()
+    task.wait(1.8)
+
+    for Index, Page in SurprisePages do
+        if not Alive() then
+            break
+        end
+
+        for Length = 1, #Page do
+            if not Alive() then
+                break
+            end
+
+            Message.Text = string.sub(Page, 1, Length)
+            task.wait(0.04)
+        end
+
+        if not Alive() then
+            break
+        end
+
+        -- wait for the "Avançar" button so she can read in peace
+        Advanced = false
+        AdvanceButton.Visible = true
+        local Fade = TweenInfo.new(0.5, Enum.EasingStyle.Quad)
+        TweenService:Create(AdvanceButton, Fade, { TextTransparency = 0.1 }):Play()
+        TweenService:Create(AdvanceLine, Fade, { BackgroundTransparency = 0.1 }):Play()
+
+        while not Advanced and Alive() do
+            task.wait(0.1)
+        end
+
+        AdvanceButton.Visible = false
+        AdvanceButton.TextTransparency = 1
+        AdvanceLine.BackgroundTransparency = 1
+
+        Message.Text = ""
+        task.wait(0.6)
+    end
+
+    --// Fade out and bring the menu back \\--
+    if SurpriseGui.Parent then
+        TweenService:Create(Background, TweenInfo.new(1.5, Enum.EasingStyle.Quad), {
+            BackgroundTransparency = 1,
+        }):Play()
+        task.wait(1.5)
+        SurpriseGui:Destroy()
+    end
+
+    if Library.Unloaded then
+        return
+    end
+
+    Library.ToggleKeybind = OriginalKeybind
+    if Library.MenuButton then
+        Library.MenuButton.Visible = true
+    end
+    if WasOpen then
+        pcall(function()
+            Library:Toggle(true)
+        end)
+    end
+
+    if typeof(Info) == "table" and Info.KickWhenEnd == true then
+        task.wait(4)
+
+        if not Library.Unloaded then
+            pcall(function()
+                Players.LocalPlayer:Kick("Feliz aniversário ❤️")
+            end)
+        end
+    end
+end
+
+function Library:StartSurprise(Info)
+    if Library.SurpriseStarted or typeof(Info) ~= "table" or Info.Enabled == false then
+        return
+    end
+    Library.SurpriseStarted = true
+
+    local Time = tonumber(Info.DateTime) or 0
+    local TargetHour = math.floor(Time / 100) % 24
+    local TargetMinute = Time % 100
+
+    task.spawn(function()
+        while not Library.Unloaded do
+            local Now = os.date("*t")
+            local MenuReady = Library.Window ~= nil and not Library.ActiveLoading
+
+            -- only fires after the menu finished loading
+            if MenuReady and Now.hour == TargetHour and Now.min == TargetMinute then
+                local Success, Error = pcall(function()
+                    Library:RunSurprise(Info)
+                end)
+
+                if not Success then
+                    warn("[Surprise] " .. tostring(Error))
+                end
+                break
+            end
+
+            task.wait(1)
+        end
+    end)
 end
 
 function Library:CreateLoading(LoadingInfo)
@@ -17364,6 +17564,10 @@ function Library:CreateLoading(LoadingInfo)
         Loading.Destroyed = true
         Library.ActiveLoading = nil
 
+        if Library.MenuButton then
+            Library.MenuButton.Visible = true
+        end
+
         if Library.Toggle and Library.Toggled == false and Library.Unloaded ~= true then
             Library:Toggle(true)
         end
@@ -17376,6 +17580,10 @@ function Library:CreateLoading(LoadingInfo)
     end
 
     Loading:SetCurrentStep(Loading.CurrentStep)
+
+    if Library.MenuButton then
+        Library.MenuButton.Visible = false
+    end
 
     Library.ActiveLoading = Loading
     return Loading
@@ -17510,3 +17718,4 @@ end
 getgenv().Library = Library
 
 return Library
+
